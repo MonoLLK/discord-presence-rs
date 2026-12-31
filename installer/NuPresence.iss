@@ -1,11 +1,9 @@
 ; Nu Presence Windows Installer (Inno Setup 6)
-; Build local (with your existing config.json):
-;   ISCC.exe /DWITH_CONFIG=1 installer\NuPresence.iss
-; Build public (clean template without personal config.json):
+; Build:
 ;   ISCC.exe installer\NuPresence.iss
 
 #define MyAppName "Nu Presence"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Nu"
 #define MyAppExeName "discord-presence.exe"
 #define MyAppId "{{9F4B8D2C-6A31-4E5B-9C7A-2D8F1E4B7A90}"
@@ -42,9 +40,6 @@ Source: "..\discord-presence.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\nu_presence.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\config.example.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\browser-ext\*"; DestDir: "{app}\browser-ext"; Flags: ignoreversion recursesubdirs createallsubdirs
-#ifdef WITH_CONFIG
-Source: "..\config.json"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
-#endif
 
 [Icons]
 ; Start Menu: launches the desktop UI window (and keeps daemon running via tray if started)

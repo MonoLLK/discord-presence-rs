@@ -14,22 +14,17 @@ Lightweight, headless **Discord Rich Presence hub written in pure Rust** (~460 K
 - **Single-instance guard** & **auto-capped logging** (`64 KB`).
 
 ## Setup
-1. Copy `config.example.json` to `config.json` and fill in your Discord Application IDs from the [Discord Developer Portal](https://discord.com/developers/applications).
-2. Build:
-   ```bash
-   cargo build --release
-   cp target/release/discord-presence.exe .
-   ```
-3. *(Optional, for YouTube)* Load `browser-ext/` as an unpacked extension in your Chromium browser (`chrome://extensions` or `helium://extensions`).
-4. *(Optional, for autostart)* Run `INSTALL_AUTOSTART.bat`.
+**Nu Presence** ships with built-in Discord Application IDs and animated GIF defaults — just install and run (a fresh `config.json` is created automatically on first launch).
 
-## Build Windows Installer (`.exe`)
+### Build Windows Installer (`.exe`)
 Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`):
 ```powershell
-# Public installer (without personal config.json)
+cargo build --release
+Copy-Item target\release\discord-presence.exe discord-presence.exe -Force
 ISCC.exe installer\NuPresence.iss
-
-# Local installer (bundles your existing config.json)
-ISCC.exe /DWITH_CONFIG=1 installer\NuPresence.iss
 ```
 Output: `dist\NuPresence-Setup.exe` (installs per-user to `%LocalAppData%\Programs\Nu Presence` with Start Menu, optional Desktop shortcut, optional Startup entry, and Add/Remove Programs uninstall support).
+
+### Optional
+- *(YouTube)* Load `browser-ext/` as an unpacked extension in your Chromium browser (`chrome://extensions` or `helium://extensions`).
+- *(Manual customization)* Edit `config.json` (or use the built-in **Settings** UI) if you want custom paths or your own Discord Application IDs.

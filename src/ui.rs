@@ -44,7 +44,7 @@ impl NuPresenceApp {
         log_path: PathBuf,
     ) -> Self {
         apply_breeze_dark_theme(&cc.egui_ctx);
-        let mut cfg = config::load_raw(&cfg_path).expect("config.json readable");
+        let mut cfg = config::ensure_config(&cfg_path);
         // Ensure every known app appears once in priority list
         for key in ["poe2", "youtube", "antigravity"] {
             if cfg.apps.contains_key(key) && !cfg.priority.iter().any(|p| p == key) {

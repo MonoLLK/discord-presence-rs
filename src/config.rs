@@ -52,9 +52,113 @@ fn default_true() -> bool {
     true
 }
 
+impl Default for Config {
+    fn default() -> Self {
+        let mut apps = HashMap::new();
+        apps.insert(
+            "poe2".to_string(),
+            AppConfig {
+                enabled: true,
+                client_id: "1585499544743976972".to_string(),
+                large_image_key: "poe2".to_string(),
+                large_image_text: "Path of Exile 2".to_string(),
+                state_images: HashMap::new(),
+                activity_type: 0,
+            },
+        );
+        apps.insert(
+            "youtube".to_string(),
+            AppConfig {
+                enabled: true,
+                client_id: "1587519411445571769".to_string(),
+                large_image_key: "youtube".to_string(),
+                large_image_text: "YouTube".to_string(),
+                state_images: HashMap::new(),
+                activity_type: 2,
+            },
+        );
+        let mut ag_images = HashMap::new();
+        ag_images.insert(
+            "thinking".to_string(),
+            "https://pomf2.lain.la/f/bfx6inbw.gif".to_string(),
+        );
+        ag_images.insert(
+            "typing".to_string(),
+            "https://pomf2.lain.la/f/tcq5j0aj.gif".to_string(),
+        );
+        ag_images.insert(
+            "idle".to_string(),
+            "https://pomf2.lain.la/f/zz93o1h6.gif".to_string(),
+        );
+        ag_images.insert(
+            "sleeping".to_string(),
+            "https://pomf2.lain.la/f/8vpfkig4.gif".to_string(),
+        );
+        apps.insert(
+            "antigravity".to_string(),
+            AppConfig {
+                enabled: true,
+                client_id: "1581123142670090285".to_string(),
+                large_image_key: "antigravity".to_string(),
+                large_image_text: "Antigravity IDE".to_string(),
+                state_images: ag_images,
+                activity_type: 0,
+            },
+        );
+
+        let custom_apps = vec![CustomAppConfig {
+            id: "clipstudiopaint".to_string(),
+            enabled: true,
+            client_id: "1588127491502121054".to_string(),
+            processes: vec!["CLIPStudioPaint".to_string()],
+            details: "Drawing artwork".to_string(),
+            state: "Clip Studio Paint".to_string(),
+            large_image_key: "csp".to_string(),
+            large_image_text: "Clip Studio Paint".to_string(),
+            activity_type: 0,
+        }];
+
+        Self {
+            poll_interval_seconds: 2,
+            multi_presence: true,
+            poe2_client_log:
+                r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt"
+                    .to_string(),
+            poe2_processes: vec![
+                "PathOfExileSteam".to_string(),
+                "PathOfExile_x64Steam".to_string(),
+                "PathOfExile2".to_string(),
+                "PathOfExile".to_string(),
+            ],
+            antigravity_processes: vec!["Antigravity".to_string()],
+            priority: vec![
+                "poe2".to_string(),
+                "youtube".to_string(),
+                "antigravity".to_string(),
+                "clipstudiopaint".to_string(),
+            ],
+            fallback_client_id: String::new(),
+            apps,
+            custom_apps,
+        }
+    }
+}
+
 pub fn load_raw(path: &Path) -> Option<Config> {
     let raw = fs::read_to_string(path).ok()?;
     serde_json::from_str(&raw).ok()
+}
+
+/// Loads `config.json`, or creates one from built-in plug-and-play defaults on first launch.
+pub fn ensure_config(path: &Path) -> Config {
+    if let Some(cfg) = load_raw(path) {
+        return cfg;
+    }
+    let cfg = Config::default();
+    if let Ok(json) = serde_json::to_string_pretty(&cfg) {
+        let _ = fs::write(path, json);
+    }
+    cfg
 }
 
 pub struct ConfigWatcher {
@@ -64,9 +168,8 @@ pub struct ConfigWatcher {
 
 impl ConfigWatcher {
     pub fn init(path: &Path) -> Option<Self> {
+        let cfg = ensure_config(path);
         let mtime = fs::metadata(path).ok().and_then(|m| m.modified().ok());
-        let raw = fs::read_to_string(path).ok()?;
-        let cfg: Config = serde_json::from_str(&raw).ok()?;
         Some(Self {
             last_mtime: mtime,
             current: cfg,
