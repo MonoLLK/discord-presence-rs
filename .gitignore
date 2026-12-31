@@ -1,0 +1,15 @@
+# Rust build output
+/target/
+*.pdb
+
+# Personal config & runtime state (keep config.example.json tracked for sharing!)
+config.json
+presence.log
+yt_gif_cache.json
+assets/yt_tmp/
+*.exe
+*.bak
+
+# OS / editor noise
+Thumbs.db
+.DS_Store

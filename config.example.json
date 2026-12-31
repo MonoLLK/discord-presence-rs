@@ -1,0 +1,38 @@
+{
+  "pollIntervalSeconds": 3,
+  "poe2ClientLog": "D:\\steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt",
+  "poe2Processes": ["PathOfExileSteam", "PathOfExile_x64Steam", "PathOfExile2", "PathOfExile"],
+  "antigravityProcesses": ["Antigravity"],
+  "priority": ["poe2", "youtube", "antigravity"],
+  "fallbackClientId": "",
+  "apps": {
+    "poe2": {
+      "enabled": true,
+      "clientId": "YOUR_POE2_DISCORD_APP_ID",
+      "largeImageKey": "poe2",
+      "largeImageText": "Path of Exile 2",
+      "activityType": 0
+    },
+    "youtube": {
+      "enabled": true,
+      "clientId": "YOUR_YOUTUBE_DISCORD_APP_ID",
+      "largeImageKey": "youtube",
+      "largeImageText": "YouTube",
+      "activityType": 2
+    },
+    "antigravity": {
+      "enabled": true,
+      "clientId": "YOUR_ANTIGRAVITY_DISCORD_APP_ID",
+      "largeImageKey": "antigravity",
+      "largeImageText": "Antigravity IDE",
+      "stateImages": {
+        "typing": "",
+        "thinking": "",
+        "idle": "",
+        "sleeping": ""
+      },
+      "activityType": 0
+    }
+  },
+  "customApps": []
+}
