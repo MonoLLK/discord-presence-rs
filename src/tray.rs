@@ -127,7 +127,7 @@ unsafe fn show_menu(hwnd: HWND) {
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
 
     // Quick settings / files
-    AppendMenuW(menu, MF_STRING, CMD_OPEN_UI as usize, wide("Open App Window (Home / Settings)").as_ptr());
+    AppendMenuW(menu, MF_STRING, CMD_OPEN_UI as usize, wide("Open Nu Presence").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_OPEN_CONFIG as usize, wide("Edit config.json").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_OPEN_FOLDER as usize, wide("Open Project Folder").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_OPEN_LOG as usize, wide("View Log (presence.log)").as_ptr());
@@ -246,7 +246,7 @@ pub fn start_tray(base_dir: PathBuf, cfg_path: PathBuf, log_path: PathBuf) {
         let hwnd = CreateWindowExW(
             0,
             cls_name.as_ptr(),
-            wide("Discord Presence RS").as_ptr(),
+            wide("Nu Presence").as_ptr(),
             0,
             0,
             0,
@@ -268,7 +268,7 @@ pub fn start_tray(base_dir: PathBuf, cfg_path: PathBuf, log_path: PathBuf) {
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
-        let tip = wide("Discord Presence RS (Click for settings)");
+        let tip = wide("Nu Presence (Click for menu)");
         let copy_len = tip.len().min(nid.szTip.len());
         nid.szTip[..copy_len].copy_from_slice(&tip[..copy_len]);
         Shell_NotifyIconW(NIM_ADD, &nid);
