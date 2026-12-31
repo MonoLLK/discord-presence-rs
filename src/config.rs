@@ -1,10 +1,10 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     pub poll_interval_seconds: u64,
@@ -18,7 +18,7 @@ pub struct Config {
     pub custom_apps: Vec<CustomAppConfig>,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     pub enabled: bool,
@@ -31,7 +31,7 @@ pub struct AppConfig {
     pub activity_type: u8,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomAppConfig {
     pub id: String,
@@ -62,7 +62,6 @@ impl ConfigWatcher {
         })
     }
 
-    /// Only re-reads and parses config.json when file mtime actually changes (zero wasted I/O!)
     pub fn reload_if_changed(&mut self, path: &Path) -> bool {
         let mtime = fs::metadata(path).ok().and_then(|m| m.modified().ok());
         if mtime.is_none() || mtime == self.last_mtime {
@@ -76,5 +75,12 @@ impl ConfigWatcher {
             }
         }
         false
+    }
+
+    pub fn save(&mut self, path: &Path) {
+        if let Ok(json) = serde_json::to_string_pretty(&self.current) {
+            let _ = fs::write(path, json);
+            self.last_mtime = fs::metadata(path).ok().and_then(|m| m.modified().ok());
+        }
     }
 }

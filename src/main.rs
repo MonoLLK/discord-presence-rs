@@ -3,6 +3,7 @@
 mod config;
 mod ipc;
 mod providers;
+mod tray;
 mod win32;
 
 use std::env;
@@ -81,10 +82,37 @@ fn main() {
     let mut tick: u64 = 0;
 
     log_msg(&log_path, "discord-presence-rs hub started (optimized)");
+    tray::start_tray(base_dir.clone(), cfg_path.clone(), log_path.clone());
     win32::start_keyboard_watcher();
     providers::youtube::start_listener();
 
     loop {
+        if tray::should_quit() {
+            ipc.clear_activity();
+            break;
+        }
+
+        if let Some(toggle_id) = tray::take_pending_toggle() {
+            let mut changed = false;
+            if let Some(app) = cfg_watcher.current.apps.get_mut(&toggle_id) {
+                app.enabled = !app.enabled;
+                changed = true;
+            } else if let Some(custom) = cfg_watcher
+                .current
+                .custom_apps
+                .iter_mut()
+                .find(|c| c.id == toggle_id)
+            {
+                custom.enabled = !custom.enabled;
+                changed = true;
+            }
+            if changed {
+                cfg_watcher.save(&cfg_path);
+                log_msg(&log_path, &format!("tray toggled: {toggle_id}"));
+                last_sig.clear();
+            }
+        }
+
         if cfg_watcher.reload_if_changed(&cfg_path) {
             log_msg(&log_path, "config.json reloaded");
             last_sig.clear();
@@ -92,17 +120,35 @@ fn main() {
         let cfg = &cfg_watcher.current;
         let poll = Duration::from_secs(cfg.poll_interval_seconds.max(2));
 
-        let windows = win32::visible_windows();
-        let ctx = Context {
-            cfg,
-            windows: &windows,
-            idle_secs: win32::idle_seconds(),
-            fg_pid: win32::foreground_pid(),
-            tick,
+        let paused_all = tray::is_paused_all();
+        let detected = if paused_all {
+            None
+        } else {
+            let windows = win32::visible_windows();
+            let ctx = Context {
+                cfg,
+                windows: &windows,
+                idle_secs: win32::idle_seconds(),
+                fg_pid: win32::foreground_pid(),
+                tick,
+            };
+            tick = tick.wrapping_add(1);
+            providers::detect_best(&ctx)
         };
-        tick = tick.wrapping_add(1);
 
-        let detected = providers::detect_best(&ctx);
+        // Push live status & toggle flags to system tray menu
+        tray::update_state(tray::TrayState {
+            active_label: detected.as_ref().map(|a| a.id.clone()).unwrap_or_default(),
+            poe2_on: cfg.apps.get("poe2").is_some_and(|a| a.enabled),
+            yt_on: cfg.apps.get("youtube").is_some_and(|a| a.enabled),
+            ag_on: cfg.apps.get("antigravity").is_some_and(|a| a.enabled),
+            csp_on: cfg
+                .custom_apps
+                .iter()
+                .find(|c| c.id == "clipstudiopaint")
+                .is_some_and(|c| c.enabled),
+            paused_all,
+        });
 
         if dry_run {
             match &detected {
