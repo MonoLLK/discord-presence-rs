@@ -177,8 +177,8 @@ fn main() {
                 end_ts: act.end_ts,
             });
             if ok {
-                // Only write to disk log when provider/state/image actually transitions (not every 3s animation frame!)
-                let log_group = format!("{}|{}|{}", act.id, act.state, act.large_image_key);
+                // Only write to disk log when provider/title/image actually transitions (keeps log tiny!)
+                let log_group = format!("{}|{}|{}", act.id, act.details, act.large_image_key);
                 if log_group != last_logged_group {
                     log_msg(&log_path, &format!("ACTIVE -> {}: {} ({})", act.id, act.details, act.state));
                     last_logged_group = log_group;

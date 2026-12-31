@@ -419,11 +419,21 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
     let st = guard.clone();
     drop(guard);
 
-    if !st.active || st.video_id.is_empty() || now_secs().saturating_sub(st.updated_at) > 20 {
+    // Allow up to 180s between heartbeats because Chromium/Helium throttles background tabs to ~1 tick/min!
+    if !st.active || st.video_id.is_empty() || now_secs().saturating_sub(st.updated_at) > 180 {
         return None;
     }
 
     let now = now_secs();
+    // Smoothly extrapolate playback position even while the browser tab is throttled in background
+    let live_cur = if !st.paused && st.duration > 0 {
+        st.current_time
+            .saturating_add(now.saturating_sub(st.updated_at))
+            .min(st.duration)
+    } else {
+        st.current_time
+    };
+
     let image_url = ensure_gif_async(&st.video_id, st.duration)
         .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", st.video_id));
 
@@ -433,8 +443,8 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
         truncate(&st.title, 120)
     };
     let state = if st.duration > 0 {
-        let bar = mini_bar(st.current_time, st.duration);
-        let t_str = format!("{} / {}", fmt_time(st.current_time), fmt_time(st.duration));
+        let bar = mini_bar(live_cur, st.duration);
+        let t_str = format!("{} / {}", fmt_time(live_cur), fmt_time(st.duration));
         let suffix = if st.paused { " · Paused" } else { "" };
         truncate(&format!("{} · {} {}{}", st.channel, bar, t_str, suffix), 120)
     } else if st.paused {
@@ -444,7 +454,7 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
     };
 
     let (start_ts, end_ts) = if !st.paused && st.duration > 0 {
-        let s_ts = now.saturating_sub(st.current_time);
+        let s_ts = now.saturating_sub(live_cur);
         let e_ts = s_ts + st.duration;
         (Some(s_ts), Some(e_ts))
     } else {
