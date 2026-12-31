@@ -420,11 +420,28 @@ impl NuPresenceApp {
                             egui::Slider::new(&mut self.cfg.poll_interval_seconds, 2..=15)
                                 .show_value(false),
                         );
-                        if resp.drag_stopped() || resp.changed() {
-                            // Wait for release to auto-save smoothly
-                            if resp.drag_stopped() {
-                                self.save_cfg("Speed saved!");
-                            }
+                        if resp.drag_stopped() {
+                            self.save_cfg("Speed saved!");
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("Multi-Presence").strong());
+                        ui.label(
+                            egui::RichText::new("Show multiple active apps stacked on Discord at once")
+                                .size(11.0)
+                                .weak(),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if pill_switch(ui, ctx, "multi_presence", &mut self.cfg.multi_presence, ACCENT) {
+                            self.save_cfg(if self.cfg.multi_presence {
+                                "Multi-Presence ON"
+                            } else {
+                                "Multi-Presence OFF"
+                            });
                         }
                     });
                 });

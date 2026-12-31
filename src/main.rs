@@ -7,6 +7,7 @@ mod tray;
 mod ui;
 mod win32;
 
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -101,22 +102,27 @@ fn main() {
         std::process::exit(1);
     };
 
-    let mut ipc = DiscordIpc::new();
-    let mut last_id = String::new();
-    let mut last_sig = String::new();
-    let mut last_logged_group = String::new();
-    let mut last_start_ts: u64 = 0;
-    let mut activity_start = now_secs();
+    // One IPC slot per active app: (ipc_client, last_sig, session_start_ts, last_start_ts, last_log_group)
+    struct Slot {
+        ipc: DiscordIpc,
+        last_sig: String,
+        session_start: u64,
+        last_start_ts: u64,
+        last_log_group: String,
+    }
+    let mut slots: HashMap<String, Slot> = HashMap::new();
     let mut tick: u64 = 0;
 
-    log_msg(&log_path, "discord-presence-rs hub started (optimized)");
+    log_msg(&log_path, "Nu Presence hub started (multi-presence ready)");
     tray::start_tray(base_dir.clone(), cfg_path.clone(), log_path.clone());
     win32::start_keyboard_watcher();
     providers::youtube::start_listener();
 
     loop {
         if tray::should_quit() {
-            ipc.clear_activity();
+            for (_, mut s) in slots.drain() {
+                s.ipc.clear_activity();
+            }
             break;
         }
 
@@ -137,20 +143,24 @@ fn main() {
             if changed {
                 cfg_watcher.save(&cfg_path);
                 log_msg(&log_path, &format!("tray toggled: {toggle_id}"));
-                last_sig.clear();
+                for s in slots.values_mut() {
+                    s.last_sig.clear();
+                }
             }
         }
 
         if cfg_watcher.reload_if_changed(&cfg_path) {
             log_msg(&log_path, "config.json reloaded");
-            last_sig.clear();
+            for s in slots.values_mut() {
+                s.last_sig.clear();
+            }
         }
         let cfg = &cfg_watcher.current;
         let poll = Duration::from_secs(cfg.poll_interval_seconds.max(2));
 
         let paused_all = tray::is_paused_all();
-        let detected = if paused_all {
-            None
+        let active_list = if paused_all {
+            Vec::new()
         } else {
             let windows = win32::visible_windows();
             let ctx = Context {
@@ -161,12 +171,22 @@ fn main() {
                 tick,
             };
             tick = tick.wrapping_add(1);
-            providers::detect_best(&ctx)
+            let mut all = providers::detect_all(&ctx);
+            if !cfg.multi_presence && all.len() > 1 {
+                all.truncate(1);
+            }
+            all
+        };
+
+        let active_label = if active_list.len() > 1 {
+            format!("{} apps active", active_list.len())
+        } else {
+            active_list.first().map(|a| a.id.clone()).unwrap_or_default()
         };
 
         // Push live status & toggle flags to system tray menu
         tray::update_state(tray::TrayState {
-            active_label: detected.as_ref().map(|a| a.id.clone()).unwrap_or_default(),
+            active_label,
             poe2_on: cfg.apps.get("poe2").is_some_and(|a| a.enabled),
             yt_on: cfg.apps.get("youtube").is_some_and(|a| a.enabled),
             ag_on: cfg.apps.get("antigravity").is_some_and(|a| a.enabled),
@@ -179,86 +199,90 @@ fn main() {
         });
 
         if dry_run {
-            match &detected {
-                Some(a) => log_msg(
-                    &log_path,
-                    &format!("DRY-RUN: {} | '{}' | '{}'", a.id, a.details, a.state),
-                ),
-                None => log_msg(&log_path, "DRY-RUN: IDLE"),
-            }
-            if once {
-                break;
-            }
-            thread::sleep(poll);
-            continue;
-        }
-
-        let Some(act) = detected else {
-            if !last_sig.is_empty() {
-                ipc.clear_activity();
-                last_sig.clear();
-                last_id.clear();
-                last_logged_group.clear();
-            }
-            if once {
-                break;
-            }
-            thread::sleep(poll);
-            continue;
-        };
-
-        if act.id != last_id {
-            activity_start = now_secs();
-            last_id = act.id.clone();
-            last_sig.clear();
-        }
-
-        if !ipc.is_connected_to(&act.client_id) {
-            if !ipc.connect(&act.client_id) {
-                if once {
-                    break;
+            if active_list.is_empty() {
+                log_msg(&log_path, "DRY-RUN: IDLE");
+            } else {
+                for a in &active_list {
+                    log_msg(
+                        &log_path,
+                        &format!("DRY-RUN: {} | '{}' | '{}'", a.id, a.details, a.state),
+                    );
                 }
-                thread::sleep(poll.max(Duration::from_secs(5)));
-                continue;
             }
-            last_sig.clear();
+            if once {
+                break;
+            }
+            thread::sleep(poll);
+            continue;
         }
 
-        let effective_start = act.start_ts.unwrap_or(activity_start);
-        // Detect YouTube timeline scrub/seek (drift > 3s) so Discord progress bar stays accurate!
-        let seeked = act.end_ts.is_some() && effective_start.abs_diff(last_start_ts) > 3;
+        // Disconnect any app that is no longer active (or dropped out when multi_presence=false)
+        let active_ids: HashSet<String> = active_list.iter().map(|a| a.id.clone()).collect();
+        let to_remove: Vec<String> = slots
+            .keys()
+            .filter(|k| !active_ids.contains(*k))
+            .cloned()
+            .collect();
+        for k in to_remove {
+            if let Some(mut old) = slots.remove(&k) {
+                old.ipc.clear_activity();
+                old.ipc.disconnect();
+            }
+        }
 
-        let sig = format!(
-            "{}|{}|{}|{}|{}",
-            act.id,
-            act.details,
-            act.state,
-            act.large_image_key,
-            act.end_ts.is_some()
-        );
-
-        if sig != last_sig || seeked {
-            let ok = ipc.set_activity(ActivityPayload {
-                activity_type: act.activity_type,
-                status_display_type: act.status_display_type,
-                details: &act.details,
-                state: &act.state,
-                large_image_key: &act.large_image_key,
-                large_image_text: &act.large_image_text,
-                small_image_key: act.small_image_key.as_deref(),
-                small_image_text: act.small_image_text.as_deref(),
-                start_ts: effective_start,
-                end_ts: act.end_ts,
+        // Update each active app on its own dedicated Discord IPC pipe
+        for act in &active_list {
+            let slot = slots.entry(act.id.clone()).or_insert_with(|| Slot {
+                ipc: DiscordIpc::new(),
+                last_sig: String::new(),
+                session_start: now_secs(),
+                last_start_ts: 0,
+                last_log_group: String::new(),
             });
-            if ok {
-                // Only write to disk log when provider/title/image actually transitions (keeps log tiny!)
-                let log_group = format!("{}|{}|{}", act.id, act.details, act.large_image_key);
-                if log_group != last_logged_group {
-                    log_msg(&log_path, &format!("ACTIVE -> {}: {} ({})", act.id, act.details, act.state));
-                    last_logged_group = log_group;
+
+            if !slot.ipc.is_connected_to(&act.client_id) {
+                if !slot.ipc.connect(&act.client_id) {
+                    continue;
                 }
-                last_sig = sig;
-                last_start_ts = effective_start;
+                slot.last_sig.clear();
+            }
+
+            let effective_start = act.start_ts.unwrap_or(slot.session_start);
+            let seeked = act.end_ts.is_some() && effective_start.abs_diff(slot.last_start_ts) > 3;
+            let sig = format!(
+                "{}|{}|{}|{}|{}",
+                act.id,
+                act.details,
+                act.state,
+                act.large_image_key,
+                act.end_ts.is_some()
+            );
+
+            if sig != slot.last_sig || seeked {
+                let ok = slot.ipc.set_activity(ActivityPayload {
+                    activity_type: act.activity_type,
+                    status_display_type: act.status_display_type,
+                    details: &act.details,
+                    state: &act.state,
+                    large_image_key: &act.large_image_key,
+                    large_image_text: &act.large_image_text,
+                    small_image_key: act.small_image_key.as_deref(),
+                    small_image_text: act.small_image_text.as_deref(),
+                    start_ts: effective_start,
+                    end_ts: act.end_ts,
+                });
+                if ok {
+                    let log_group = format!("{}|{}|{}", act.id, act.details, act.large_image_key);
+                    if log_group != slot.last_log_group {
+                        log_msg(
+                            &log_path,
+                            &format!("ACTIVE -> {}: {} ({})", act.id, act.details, act.state),
+                        );
+                        slot.last_log_group = log_group;
+                    }
+                    slot.last_sig = sig;
+                    slot.last_start_ts = effective_start;
+                }
             }
         }
 

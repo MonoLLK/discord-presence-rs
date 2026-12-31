@@ -41,7 +41,10 @@ impl<'a> Context<'a> {
     }
 }
 
-pub fn detect_best(ctx: &Context<'_>) -> Option<DetectedActivity> {
+pub fn detect_all(ctx: &Context<'_>) -> Vec<DetectedActivity> {
+    let mut results = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
     // 1. Check built-in AND customApps listed in configured priority order
     for key in &ctx.cfg.priority {
         let act = match key.as_str() {
@@ -51,18 +54,28 @@ pub fn detect_best(ctx: &Context<'_>) -> Option<DetectedActivity> {
             other => custom::detect_by_id(ctx, other),
         };
         if let Some(a) = act {
-            if !a.client_id.is_empty() {
-                return Some(a);
+            if !a.client_id.is_empty() && seen.insert(a.id.clone()) {
+                results.push(a);
             }
         }
     }
 
     // 2. Check any remaining customApps not explicitly listed in priority
-    if let Some(a) = custom::detect(ctx) {
-        if !a.client_id.is_empty() {
-            return Some(a);
+    for app in &ctx.cfg.custom_apps {
+        if seen.contains(&app.id) {
+            continue;
+        }
+        if let Some(a) = custom::detect_by_id(ctx, &app.id) {
+            if !a.client_id.is_empty() && seen.insert(a.id.clone()) {
+                results.push(a);
+            }
         }
     }
 
-    None
+    results
+}
+
+#[allow(dead_code)]
+pub fn detect_best(ctx: &Context<'_>) -> Option<DetectedActivity> {
+    detect_all(ctx).into_iter().next()
 }

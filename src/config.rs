@@ -8,6 +8,8 @@ use std::time::SystemTime;
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     pub poll_interval_seconds: u64,
+    #[serde(default = "default_true")]
+    pub multi_presence: bool,
     pub poe2_client_log: String,
     pub poe2_processes: Vec<String>,
     pub antigravity_processes: Vec<String>,
@@ -44,6 +46,10 @@ pub struct CustomAppConfig {
     pub large_image_text: String,
     #[serde(default)]
     pub activity_type: u8,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 pub fn load_raw(path: &Path) -> Option<Config> {
