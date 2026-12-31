@@ -12,10 +12,10 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, LoadIconW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
-    TrackPopupMenu, TranslateMessage, IDI_APPLICATION, MF_CHECKED, MF_GRAYED, MF_SEPARATOR,
-    MF_STRING, MF_UNCHECKED, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP,
-    WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    FindWindowW, GetCursorPos, GetMessageW, IsIconic, LoadIconW, PostQuitMessage, RegisterClassW,
+    SetForegroundWindow, ShowWindow, TrackPopupMenu, TranslateMessage, IDI_APPLICATION, MF_CHECKED,
+    MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SW_RESTORE, SW_SHOW, TPM_BOTTOMALIGN,
+    TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
 };
 
 const WM_TRAY: u32 = WM_APP + 42;
@@ -84,6 +84,38 @@ pub fn is_paused_all() -> bool {
 
 pub fn should_quit() -> bool {
     SHOULD_QUIT.load(Ordering::Relaxed)
+}
+
+/// If the Nu Presence window already exists (open or minimized), bring it to the front!
+/// Otherwise spawn a new `--ui` window. Zero duplicate windows ever.
+pub fn open_or_focus_ui() {
+    unsafe {
+        let title = wide("Nu Presence");
+        // FindWindowW only matches top-level windows; ensure it's not our hidden tray message window
+        // by checking the window class name used by winit/eframe (not "DiscordPresenceRSTray").
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() {
+            let mut cls = [0u16; 64];
+            let n = windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW(
+                hwnd,
+                cls.as_mut_ptr(),
+                cls.len() as i32,
+            );
+            let cls_name = String::from_utf16_lossy(&cls[..n.max(0) as usize]);
+            if cls_name != "DiscordPresenceRSTray" {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    ShowWindow(hwnd, SW_SHOW);
+                }
+                SetForegroundWindow(hwnd);
+                return;
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe).arg("--ui").spawn();
+    }
 }
 
 fn open_path(target: &PathBuf) {
@@ -175,9 +207,7 @@ unsafe fn show_menu(hwnd: HWND) {
             PAUSED_ALL.store(!cur, Ordering::Relaxed);
         }
         CMD_OPEN_UI => {
-            if let Ok(exe) = std::env::current_exe() {
-                let _ = Command::new(exe).arg("--ui").spawn();
-            }
+            open_or_focus_ui();
         }
         CMD_OPEN_CONFIG => {
             if let Some(paths) = PATHS.get() {
@@ -206,7 +236,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     match msg {
         WM_TRAY => {
             let event = (lparam & 0xFFFF) as u32;
-            if event == WM_LBUTTONUP || event == WM_RBUTTONUP {
+            if event == WM_LBUTTONUP {
+                // Left-click tray icon -> immediately open or focus Nu Presence window!
+                open_or_focus_ui();
+            } else if event == WM_RBUTTONUP {
+                // Right-click tray icon -> quick settings context menu
                 show_menu(hwnd);
             }
             0
@@ -246,7 +280,7 @@ pub fn start_tray(base_dir: PathBuf, cfg_path: PathBuf, log_path: PathBuf) {
         let hwnd = CreateWindowExW(
             0,
             cls_name.as_ptr(),
-            wide("Nu Presence").as_ptr(),
+            wide("Nu Presence Tray").as_ptr(),
             0,
             0,
             0,

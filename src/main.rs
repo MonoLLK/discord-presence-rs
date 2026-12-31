@@ -61,6 +61,27 @@ fn main() {
     }
 
     if ui_mode {
+        // Prevent duplicate UI windows even if `--ui` is launched twice directly
+        let title: Vec<u16> = "Nu Presence\0".encode_utf16().collect();
+        unsafe {
+            let existing =
+                windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW(std::ptr::null(), title.as_ptr());
+            if !existing.is_null() {
+                if windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(existing) != 0 {
+                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                        existing,
+                        windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE,
+                    );
+                } else {
+                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                        existing,
+                        windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW,
+                    );
+                }
+                windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(existing);
+                return;
+            }
+        }
         ui::run_window(base_dir, cfg_path, log_path);
         return;
     }
