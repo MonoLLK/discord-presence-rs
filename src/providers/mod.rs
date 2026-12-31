@@ -42,13 +42,13 @@ impl<'a> Context<'a> {
 }
 
 pub fn detect_best(ctx: &Context<'_>) -> Option<DetectedActivity> {
-    // 1. Check built-in rich providers in configured priority order
+    // 1. Check built-in AND customApps listed in configured priority order
     for key in &ctx.cfg.priority {
         let act = match key.as_str() {
             "poe2" => poe2::detect(ctx),
             "youtube" => youtube::detect(ctx),
             "antigravity" => antigravity::detect(ctx),
-            _ => None,
+            other => custom::detect_by_id(ctx, other),
         };
         if let Some(a) = act {
             if !a.client_id.is_empty() {
@@ -57,7 +57,7 @@ pub fn detect_best(ctx: &Context<'_>) -> Option<DetectedActivity> {
         }
     }
 
-    // 2. Check user-defined customApps from config.json (plug & play!)
+    // 2. Check any remaining customApps not explicitly listed in priority
     if let Some(a) = custom::detect(ctx) {
         if !a.client_id.is_empty() {
             return Some(a);
