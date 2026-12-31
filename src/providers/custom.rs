@@ -34,6 +34,7 @@ pub fn detect_by_id(ctx: &Context<'_>, id: &str) -> Option<DetectedActivity> {
     match_app(ctx, app)
 }
 
+#[allow(dead_code)]
 pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
     for app in &ctx.cfg.custom_apps {
         if let Some(a) = match_app(ctx, app) {

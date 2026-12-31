@@ -1,5 +1,6 @@
-# Rust build output
+# Rust build output & installer artifacts
 /target/
+/dist/
 *.pdb
 
 # Personal config & runtime state (keep config.example.json tracked for sharing!)

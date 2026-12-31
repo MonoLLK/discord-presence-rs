@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use crate::config::{self, Config};
+use crate::updater::{self, UpdateState, Updater};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(61, 174, 233);
@@ -16,6 +17,7 @@ const BG_CARD_HOVER: egui::Color32 = egui::Color32::from_rgb(40, 46, 52);
 enum Tab {
     Home,
     Settings,
+    Updates,
 }
 
 pub struct NuPresenceApp {
@@ -31,6 +33,7 @@ pub struct NuPresenceApp {
     drag_offset_y: f32,
     hover_slot: Option<usize>,
     toast_timer: f32,
+    updater: Updater,
 }
 
 impl NuPresenceApp {
@@ -68,6 +71,7 @@ impl NuPresenceApp {
             drag_offset_y: 0.0,
             hover_slot: None,
             toast_timer: 0.0,
+            updater: Updater::new(),
         }
     }
 
@@ -196,6 +200,11 @@ impl eframe::App for NuPresenceApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
+        self.updater.poll();
+        if self.updater.is_busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        }
+
         if self.toast_timer > 0.0 {
             self.toast_timer = (self.toast_timer - ctx.input(|i| i.stable_dt)).max(0.0);
             if self.toast_timer == 0.0 {
@@ -230,7 +239,11 @@ impl eframe::App for NuPresenceApp {
                 );
                 ui.add_space(20.0);
 
-                for (t, label) in [(Tab::Home, "  Home"), (Tab::Settings, "  Settings")] {
+                for (t, label) in [
+                    (Tab::Home, "  Home"),
+                    (Tab::Settings, "  Settings"),
+                    (Tab::Updates, "  Updates"),
+                ] {
                     let active = self.tab == t;
                     let fill = if active {
                         ACCENT.linear_multiply(0.18)
@@ -292,6 +305,7 @@ impl eframe::App for NuPresenceApp {
             .show(ui, |ui| match self.tab {
                 Tab::Home => self.render_home(ui),
                 Tab::Settings => self.render_settings(ui, &ctx),
+                Tab::Updates => self.render_updates(ui),
             });
     }
 }
@@ -516,7 +530,7 @@ impl NuPresenceApp {
 
             let target_y = list_rect.top() + visual_slot * stride;
             let anim_y = ctx.animate_value_with_time(
-                egui::Id::new(("card_y", id.as_str())),
+                egui::Id::unique(("card_y", id.as_str())),
                 target_y,
                 0.14,
             );
@@ -601,6 +615,158 @@ impl NuPresenceApp {
         }
     }
 
+    fn render_updates(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("Updates").size(22.0).strong());
+        ui.label(
+            egui::RichText::new("Check GitHub Releases and install the latest Nu Presence")
+                .size(12.0)
+                .weak(),
+        );
+        ui.add_space(16.0);
+        self.render_update_card(ui);
+    }
+
+    fn render_update_card(&mut self, ui: &mut egui::Ui) {
+        let mut do_check = false;
+        let mut do_install: Option<(String, String)> = None;
+
+        egui::Frame::default()
+            .fill(BG_CARD)
+            .corner_radius(egui::CornerRadius::same(10))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 54, 60)))
+            .inner_margin(14.0)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Nu Presence  v{}",
+                                updater::CURRENT_VERSION
+                            ))
+                            .strong(),
+                        );
+                        match &self.updater.state {
+                            UpdateState::Idle => {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "GitHub: {}",
+                                        updater::REPO
+                                    ))
+                                    .size(11.0)
+                                    .weak(),
+                                );
+                            }
+                            UpdateState::Checking => {
+                                ui.label(
+                                    egui::RichText::new("Checking GitHub releases...")
+                                        .size(11.0)
+                                        .color(ACCENT),
+                                );
+                            }
+                            UpdateState::UpToDate(v) => {
+                                ui.label(
+                                    egui::RichText::new(format!("Up to date (latest: v{v})"))
+                                        .size(11.0)
+                                        .color(egui::Color32::from_rgb(74, 222, 128)),
+                                );
+                            }
+                            UpdateState::Available { version, html_url, .. } => {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "New version v{version} is available!"
+                                    ))
+                                    .size(11.0)
+                                    .color(egui::Color32::from_rgb(250, 204, 21)),
+                                );
+                                if !html_url.is_empty() {
+                                    ui.hyperlink_to(
+                                        egui::RichText::new("View release notes").size(10.5),
+                                        html_url,
+                                    );
+                                }
+                            }
+                            UpdateState::Downloading(v) => {
+                                ui.label(
+                                    egui::RichText::new(format!("Downloading v{v}..."))
+                                        .size(11.0)
+                                        .color(ACCENT),
+                                );
+                            }
+                            UpdateState::Launched(v) => {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Installer for v{v} launched!"
+                                    ))
+                                    .size(11.0)
+                                    .color(egui::Color32::from_rgb(74, 222, 128)),
+                                );
+                            }
+                            UpdateState::Error(msg) => {
+                                ui.label(
+                                    egui::RichText::new(msg)
+                                        .size(11.0)
+                                        .color(egui::Color32::from_rgb(248, 113, 113)),
+                                );
+                            }
+                        }
+                    });
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let busy = self.updater.is_busy();
+                        if ui
+                            .add_enabled(
+                                !busy,
+                                egui::Button::new(
+                                    egui::RichText::new(if busy {
+                                        " Working... "
+                                    } else {
+                                        " Check for Updates "
+                                    })
+                                    .size(12.0),
+                                )
+                                .min_size(egui::vec2(124.0, 30.0)),
+                            )
+                            .clicked()
+                        {
+                            do_check = true;
+                        }
+
+                        if let UpdateState::Available {
+                            version,
+                            download_url,
+                            ..
+                        } = &self.updater.state
+                        {
+                            if !download_url.is_empty()
+                                && ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new(" Update Now ")
+                                                .strong()
+                                                .color(egui::Color32::WHITE)
+                                                .size(12.0),
+                                        )
+                                        .fill(ACCENT.linear_multiply(0.9))
+                                        .min_size(egui::vec2(100.0, 30.0)),
+                                    )
+                                    .clicked()
+                            {
+                                do_install = Some((version.clone(), download_url.clone()));
+                            }
+                        }
+                    });
+                });
+            });
+
+        if do_check {
+            self.updater.check_now();
+        }
+        if let Some((ver, url)) = do_install {
+            self.updater.download_and_install(ver, url);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_app_card(
         &self,
@@ -634,7 +800,7 @@ impl NuPresenceApp {
         );
         let handle_resp = ui.interact(
             handle_rect,
-            egui::Id::new(("drag_handle", id)),
+            egui::Id::unique(("drag_handle", id)),
             egui::Sense::drag(),
         );
         let hovered = handle_resp.hovered();
@@ -768,7 +934,7 @@ fn pill_switch(
         *on = !*on;
         changed = true;
     }
-    let how_on = ctx.animate_bool_responsive(egui::Id::new(("sw", id)), *on);
+    let how_on = ctx.animate_bool_responsive(egui::Id::unique(("sw", id)), *on);
     let bg = egui::Color32::from_rgb(56, 62, 70).lerp_to_gamma(on_color, how_on);
     let radius = rect.height() * 0.5;
     ui.painter().rect_filled(rect, egui::CornerRadius::same(radius as u8), bg);

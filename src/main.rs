@@ -5,6 +5,7 @@ mod ipc;
 mod providers;
 mod tray;
 mod ui;
+mod updater;
 mod win32;
 
 use std::collections::{HashMap, HashSet};
@@ -109,6 +110,7 @@ fn main() {
         session_start: u64,
         last_start_ts: u64,
         last_log_group: String,
+        last_err_log: String,
     }
     let mut slots: HashMap<String, Slot> = HashMap::new();
     let mut tick: u64 = 0;
@@ -238,12 +240,20 @@ fn main() {
                 session_start: now_secs(),
                 last_start_ts: 0,
                 last_log_group: String::new(),
+                last_err_log: String::new(),
             });
 
             if !slot.ipc.is_connected_to(&act.client_id) {
                 if !slot.ipc.connect(&act.client_id) {
+                    if let Some(err) = slot.ipc.last_error.as_deref() {
+                        if err != slot.last_err_log {
+                            log_msg(&log_path, &format!("IPC ERR ({}): {}", act.id, err));
+                            slot.last_err_log = err.to_string();
+                        }
+                    }
                     continue;
                 }
+                slot.last_err_log.clear();
                 slot.last_sig.clear();
             }
 

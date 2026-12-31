@@ -1,7 +1,24 @@
 use serde_json::json;
+use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::io::{self, Read, Write};
+use std::os::windows::io::AsRawHandle;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn PeekNamedPipe(
+        h_named_pipe: *mut c_void,
+        lp_buffer: *mut c_void,
+        n_buffer_size: u32,
+        lp_bytes_read: *mut u32,
+        lp_total_bytes_avail: *mut u32,
+        lp_bytes_left_this_message: *mut u32,
+    ) -> i32;
+}
+
+const READ_TIMEOUT: Duration = Duration::from_millis(2000);
 
 pub struct ActivityPayload<'a> {
     pub activity_type: u8,
@@ -19,6 +36,7 @@ pub struct ActivityPayload<'a> {
 pub struct DiscordIpc {
     pipe: Option<File>,
     client_id: Option<String>,
+    pub last_error: Option<String>,
 }
 
 impl DiscordIpc {
@@ -26,6 +44,7 @@ impl DiscordIpc {
         Self {
             pipe: None,
             client_id: None,
+            last_error: None,
         }
     }
 
@@ -40,23 +59,38 @@ impl DiscordIpc {
 
     pub fn connect(&mut self, client_id: &str) -> bool {
         self.disconnect();
+        let mut last_err = None;
         for i in 0..10 {
             let path = format!(r"\\.\pipe\discord-ipc-{i}");
-            if let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(&path) {
-                let hs = json!({ "v": 1, "client_id": client_id }).to_string();
-                if Self::send_frame(&mut pipe, 0, &hs).is_ok()
-                    && Self::read_frame(&mut pipe).is_ok()
-                {
-                    self.pipe = Some(pipe);
-                    self.client_id = Some(client_id.to_string());
-                    return true;
+            match OpenOptions::new().read(true).write(true).open(&path) {
+                Ok(mut pipe) => {
+                    let hs = json!({ "v": 1, "client_id": client_id }).to_string();
+                    match Self::send_frame(&mut pipe, 0, &hs)
+                        .and_then(|_| Self::read_frame(&mut pipe))
+                    {
+                        Ok(_) => {
+                            self.pipe = Some(pipe);
+                            self.client_id = Some(client_id.to_string());
+                            self.last_error = None;
+                            return true;
+                        }
+                        Err(e) => {
+                            last_err = Some(format!("{path} handshake failed: {e}"));
+                        }
+                    }
+                }
+                Err(e) => {
+                    if i == 0 || e.raw_os_error() != Some(2) {
+                        last_err = Some(format!("{path} open failed: {e}"));
+                    }
                 }
             }
         }
+        self.last_error = last_err;
         false
     }
 
-    fn send_frame(pipe: &mut File, opcode: u32, payload: &str) -> std::io::Result<()> {
+    fn send_frame(pipe: &mut File, opcode: u32, payload: &str) -> io::Result<()> {
         let bytes = payload.as_bytes();
         let mut header = [0u8; 8];
         header[..4].copy_from_slice(&opcode.to_le_bytes());
@@ -66,13 +100,43 @@ impl DiscordIpc {
         pipe.flush()
     }
 
-    fn read_frame(pipe: &mut File) -> std::io::Result<String> {
+    fn wait_readable(pipe: &File, needed: usize, timeout: Duration) -> io::Result<()> {
+        let handle = pipe.as_raw_handle();
+        let start = Instant::now();
+        loop {
+            let mut avail: u32 = 0;
+            let ok = unsafe {
+                PeekNamedPipe(
+                    handle,
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null_mut(),
+                    &mut avail,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if avail as usize >= needed {
+                return Ok(());
+            }
+            if start.elapsed() >= timeout {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "IPC read timeout"));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn read_frame(pipe: &mut File) -> io::Result<String> {
+        Self::wait_readable(pipe, 8, READ_TIMEOUT)?;
         let mut header = [0u8; 8];
         pipe.read_exact(&mut header)?;
         let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
         if len == 0 || len > 1024 * 1024 {
             return Ok(String::new());
         }
+        Self::wait_readable(pipe, len, READ_TIMEOUT)?;
         let mut buf = vec![0u8; len];
         pipe.read_exact(&mut buf)?;
         Ok(String::from_utf8_lossy(&buf).into_owned())

@@ -22,3 +22,14 @@ Lightweight, headless **Discord Rich Presence hub written in pure Rust** (~460 K
    ```
 3. *(Optional, for YouTube)* Load `browser-ext/` as an unpacked extension in your Chromium browser (`chrome://extensions` or `helium://extensions`).
 4. *(Optional, for autostart)* Run `INSTALL_AUTOSTART.bat`.
+
+## Build Windows Installer (`.exe`)
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`):
+```powershell
+# Public installer (without personal config.json)
+ISCC.exe installer\NuPresence.iss
+
+# Local installer (bundles your existing config.json)
+ISCC.exe /DWITH_CONFIG=1 installer\NuPresence.iss
+```
+Output: `dist\NuPresence-Setup.exe` (installs per-user to `%LocalAppData%\Programs\Nu Presence` with Start Menu, optional Desktop shortcut, optional Startup entry, and Add/Remove Programs uninstall support).
