@@ -46,6 +46,11 @@ pub struct CustomAppConfig {
     pub activity_type: u8,
 }
 
+pub fn load_raw(path: &Path) -> Option<Config> {
+    let raw = fs::read_to_string(path).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
 pub struct ConfigWatcher {
     last_mtime: Option<SystemTime>,
     pub current: Config,

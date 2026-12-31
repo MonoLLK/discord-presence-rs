@@ -4,6 +4,7 @@ mod config;
 mod ipc;
 mod providers;
 mod tray;
+mod ui;
 mod win32;
 
 use std::env;
@@ -48,10 +49,23 @@ fn log_msg(path: &Path, msg: &str) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    let ui_mode = args.iter().any(|a| a == "--ui");
     let dry_run = args.iter().any(|a| a == "--dry-run");
     let once = args.iter().any(|a| a == "--once");
 
-    // Prevent accidental duplicate instances fighting over Discord IPC & port 17420
+    let base_dir = app_dir();
+    let log_path = base_dir.join("presence.log");
+    let mut cfg_path = base_dir.join("config.json");
+    if !cfg_path.exists() {
+        cfg_path = PathBuf::from("config.json");
+    }
+
+    if ui_mode {
+        ui::run_window(base_dir, cfg_path, log_path);
+        return;
+    }
+
+    // Prevent accidental duplicate daemon instances fighting over Discord IPC & port 17420
     let _instance_guard = if !dry_run && !once {
         match SingleInstanceGuard::acquire() {
             Some(g) => Some(g),
@@ -60,13 +74,6 @@ fn main() {
     } else {
         None
     };
-
-    let base_dir = app_dir();
-    let log_path = base_dir.join("presence.log");
-    let mut cfg_path = base_dir.join("config.json");
-    if !cfg_path.exists() {
-        cfg_path = PathBuf::from("config.json");
-    }
 
     let Some(mut cfg_watcher) = ConfigWatcher::init(&cfg_path) else {
         log_msg(&log_path, &format!("ERROR: failed to read {:?}", cfg_path));

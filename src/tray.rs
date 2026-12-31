@@ -27,6 +27,7 @@ const CMD_TOGGLE_YT: u32 = 102;
 const CMD_TOGGLE_AG: u32 = 103;
 const CMD_TOGGLE_CSP: u32 = 104;
 const CMD_PAUSE_ALL: u32 = 200;
+const CMD_OPEN_UI: u32 = 300;
 const CMD_OPEN_CONFIG: u32 = 301;
 const CMD_OPEN_FOLDER: u32 = 302;
 const CMD_OPEN_LOG: u32 = 303;
@@ -126,7 +127,8 @@ unsafe fn show_menu(hwnd: HWND) {
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
 
     // Quick settings / files
-    AppendMenuW(menu, MF_STRING, CMD_OPEN_CONFIG as usize, wide("Settings (config.json)").as_ptr());
+    AppendMenuW(menu, MF_STRING, CMD_OPEN_UI as usize, wide("Open App Window (Home / Settings)").as_ptr());
+    AppendMenuW(menu, MF_STRING, CMD_OPEN_CONFIG as usize, wide("Edit config.json").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_OPEN_FOLDER as usize, wide("Open Project Folder").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_OPEN_LOG as usize, wide("View Log (presence.log)").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
@@ -171,6 +173,11 @@ unsafe fn show_menu(hwnd: HWND) {
         CMD_PAUSE_ALL => {
             let cur = PAUSED_ALL.load(Ordering::Relaxed);
             PAUSED_ALL.store(!cur, Ordering::Relaxed);
+        }
+        CMD_OPEN_UI => {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = Command::new(exe).arg("--ui").spawn();
+            }
         }
         CMD_OPEN_CONFIG => {
             if let Some(paths) = PATHS.get() {
