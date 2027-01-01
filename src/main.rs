@@ -49,6 +49,20 @@ fn log_msg(path: &Path, msg: &str) {
     }
 }
 
+fn ensure_daemon_running() {
+    if win32::SingleInstanceGuard::is_already_running() {
+        return;
+    }
+    if let Ok(exe) = env::current_exe() {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new(exe)
+            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+            .spawn();
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let ui_mode = args.iter().any(|a| a == "--ui");
@@ -63,6 +77,9 @@ fn main() {
     }
 
     if ui_mode {
+        // Always ensure the background presence daemon is running when UI opens
+        ensure_daemon_running();
+
         // Prevent duplicate UI windows even if `--ui` is launched twice directly
         let title: Vec<u16> = "Nu Presence\0".encode_utf16().collect();
         unsafe {

@@ -1,6 +1,8 @@
-# discord-presence-rs
+# Nu Presence (`discord-presence-rs`)
 
-Lightweight, headless **Discord Rich Presence hub written in pure Rust** (~460 KB binary, ~7–8 MB RAM) for Windows.
+[![Download Latest Installer](https://img.shields.io/badge/Download-NuPresence--Setup.exe-3DAEE9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/MonoLLK/discord-presence-rs/releases/latest)
+
+Lightweight **Discord Rich Presence hub written in pure Rust** (~4 MB installer) for Windows — install and run with built-in plug-and-play defaults.
 
 ## Features
 - **Antigravity IDE** — Privacy-friendly status (`Typing` / `Thinking` / `Sleeping`) with animated text, custom GIF support, and keyboard-only typing detection (mouse movement ignored, no keylogging).

@@ -624,6 +624,90 @@ impl NuPresenceApp {
         );
         ui.add_space(16.0);
         self.render_update_card(ui);
+
+        ui.add_space(16.0);
+        ui.label(
+            egui::RichText::new("UPDATE LOG")
+                .size(11.0)
+                .strong()
+                .color(egui::Color32::from_rgb(148, 163, 184)),
+        );
+        ui.add_space(8.0);
+
+        let remote_notes = match &self.updater.state {
+            UpdateState::Available { version, notes, .. } if !notes.is_empty() => {
+                Some((version.clone(), notes.clone()))
+            }
+            _ => None,
+        };
+
+        egui::Frame::default()
+            .fill(BG_CARD)
+            .corner_radius(egui::CornerRadius::same(10))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 54, 60)))
+            .inner_margin(14.0)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                egui::ScrollArea::vertical()
+                    .max_height(260.0)
+                    .show(ui, |ui| {
+                        if let Some((ver, notes)) = remote_notes {
+                            ui.label(
+                                egui::RichText::new(format!("v{ver}  (New Release)"))
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(250, 204, 21)),
+                            );
+                            ui.add_space(2.0);
+                            ui.label(egui::RichText::new(notes).size(12.0));
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                        }
+
+                        for (ver, title, items) in [
+                            (
+                                "v1.0.2",
+                                "Current",
+                                &[
+                                    "Auto-start background daemon when opening Nu Presence",
+                                    "Added Update Log inside the Updates tab",
+                                    "Marked Path of Exile 2 as Coming soon",
+                                    "Removed legacy .bat helper scripts",
+                                ][..],
+                            ),
+                            (
+                                "v1.0.1",
+                                "Plug & Play",
+                                &[
+                                    "Built-in default Client IDs and animated GIF links",
+                                    "Single public NuPresence-Setup.exe installer",
+                                ][..],
+                            ),
+                            (
+                                "v1.0.0",
+                                "Initial Release",
+                                &[
+                                    "Multi-Presence support (YouTube, Antigravity, Clip Studio Paint)",
+                                    "Drag-and-drop priority ranking & GitHub updater",
+                                    "IPC timeout & error logging",
+                                ][..],
+                            ),
+                        ] {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(ver).strong().color(ACCENT));
+                                ui.label(egui::RichText::new(title).size(11.0).weak());
+                            });
+                            for item in items {
+                                ui.label(
+                                    egui::RichText::new(format!("  •  {item}"))
+                                        .size(12.0)
+                                        .color(egui::Color32::from_rgb(210, 218, 226)),
+                                );
+                            }
+                            ui.add_space(8.0);
+                        }
+                    });
+            });
     }
 
     fn render_update_card(&mut self, ui: &mut egui::Ui) {

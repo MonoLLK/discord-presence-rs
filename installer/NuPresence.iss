@@ -3,7 +3,7 @@
 ;   ISCC.exe installer\NuPresence.iss
 
 #define MyAppName "Nu Presence"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.0.2"
 #define MyAppPublisher "Nu"
 #define MyAppExeName "discord-presence.exe"
 #define MyAppId "{{9F4B8D2C-6A31-4E5B-9C7A-2D8F1E4B7A90}"

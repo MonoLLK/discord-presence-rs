@@ -28,6 +28,21 @@ static TARGET_PID: AtomicU32 = AtomicU32::new(0);
 pub struct SingleInstanceGuard(HANDLE);
 
 impl SingleInstanceGuard {
+    pub fn is_already_running() -> bool {
+        let name: Vec<u16> = "Local\\DiscordPresenceRS_SingleInstance\0"
+            .encode_utf16()
+            .collect();
+        unsafe {
+            let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            if h.is_null() {
+                return false;
+            }
+            let exists = GetLastError() == ERROR_ALREADY_EXISTS;
+            CloseHandle(h);
+            exists
+        }
+    }
+
     pub fn acquire() -> Option<Self> {
         let name: Vec<u16> = "Local\\DiscordPresenceRS_SingleInstance\0"
             .encode_utf16()

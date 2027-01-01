@@ -19,6 +19,7 @@ pub enum UpdateState {
         version: String,
         download_url: String,
         html_url: String,
+        notes: String,
     },
     Downloading(String),
     Launched(String),
@@ -167,6 +168,13 @@ fn check_github_release() -> UpdateState {
         .unwrap_or("")
         .to_string();
 
+    let notes = json
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
     let mut download_url = String::new();
     if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
         for asset in assets {
@@ -190,6 +198,7 @@ fn check_github_release() -> UpdateState {
         version: tag.trim_start_matches('v').to_string(),
         download_url,
         html_url,
+        notes,
     }
 }
 
