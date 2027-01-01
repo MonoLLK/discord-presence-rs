@@ -275,7 +275,7 @@ fn main() {
             }
 
             let effective_start = act.start_ts.unwrap_or(slot.session_start);
-            let seeked = act.end_ts.is_some() && effective_start.abs_diff(slot.last_start_ts) > 3;
+            let seeked = act.end_ts.is_some() && effective_start.abs_diff(slot.last_start_ts) > 5;
             let sig = format!(
                 "{}|{}|{}|{}|{}",
                 act.id,

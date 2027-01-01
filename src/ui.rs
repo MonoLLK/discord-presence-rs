@@ -459,6 +459,50 @@ impl NuPresenceApp {
                         }
                     });
                 });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("YouTube Bar Style").strong());
+                        ui.label(
+                            egui::RichText::new("Choose how YouTube progress appears in Active Now")
+                                .size(11.0)
+                                .weak(),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let cur_style = self.cfg.youtube_bar_style.clone();
+                        let mut sel_style = cur_style.clone();
+                        let style_label = |s: &str| match s {
+                            "clean" => "Clean (No Bar)",
+                            "live" => "Live Timer",
+                            _ => "Progress Bar",
+                        };
+                        egui::ComboBox::from_id_salt("yt_bar_style")
+                            .width(132.0)
+                            .selected_text(style_label(&sel_style))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut sel_style,
+                                    "bar".to_string(),
+                                    "Progress Bar  (▰▱)",
+                                );
+                                ui.selectable_value(
+                                    &mut sel_style,
+                                    "clean".to_string(),
+                                    "Clean (No Bar)",
+                                );
+                                ui.selectable_value(
+                                    &mut sel_style,
+                                    "live".to_string(),
+                                    "Live Timer  (1:34 ▰▱)",
+                                );
+                            });
+                        if sel_style != cur_style {
+                            self.cfg.youtube_bar_style = sel_style;
+                            self.save_cfg("YouTube bar style updated!");
+                        }
+                    });
+                });
             });
 
         ui.add_space(16.0);
@@ -1051,8 +1095,8 @@ fn pill_switch(
 pub fn run_window(base_dir: PathBuf, cfg_path: PathBuf, log_path: PathBuf) {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([740.0, 520.0])
-            .with_min_inner_size([600.0, 420.0])
+            .with_inner_size([740.0, 575.0])
+            .with_min_inner_size([600.0, 460.0])
             .with_title("Nu Presence"),
         ..Default::default()
     };

@@ -10,6 +10,8 @@ pub struct Config {
     pub poll_interval_seconds: u64,
     #[serde(default = "default_true")]
     pub multi_presence: bool,
+    #[serde(default = "default_yt_style")]
+    pub youtube_bar_style: String,
     pub poe2_client_log: String,
     pub poe2_processes: Vec<String>,
     pub antigravity_processes: Vec<String>,
@@ -50,6 +52,10 @@ pub struct CustomAppConfig {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_yt_style() -> String {
+    "bar".to_string()
 }
 
 impl Default for Config {
@@ -121,6 +127,7 @@ impl Default for Config {
         Self {
             poll_interval_seconds: 2,
             multi_presence: true,
+            youtube_bar_style: default_yt_style(),
             poe2_client_log:
                 r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt"
                     .to_string(),

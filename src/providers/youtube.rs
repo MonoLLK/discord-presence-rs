@@ -385,15 +385,13 @@ fn mini_bar(cur: u64, dur: u64) -> String {
         return String::new();
     }
     let ratio = (cur.min(dur) as f64) / (dur as f64);
-    let pos = ((ratio * (SLOTS - 1) as f64).round() as usize).min(SLOTS - 1);
-    let mut bar = String::new();
+    let filled = ((ratio * SLOTS as f64).round() as usize).min(SLOTS);
+    let mut bar = String::with_capacity(SLOTS * 3);
     for i in 0..SLOTS {
-        if i == pos {
-            bar.push('●');
-        } else if i < pos {
-            bar.push('━');
+        if i < filled {
+            bar.push('▰');
         } else {
-            bar.push('─');
+            bar.push('▱');
         }
     }
     bar
@@ -443,10 +441,33 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
         truncate(&st.title, 120)
     };
     let state = if st.duration > 0 {
-        let bar = mini_bar(live_cur, st.duration);
-        let t_str = format!("{} / {}", fmt_time(live_cur), fmt_time(st.duration));
-        let suffix = if st.paused { " · Paused" } else { "" };
-        truncate(&format!("{} · {} {}{}", st.channel, bar, t_str, suffix), 120)
+        let dur_str = fmt_time(st.duration);
+        let pause_prefix = if st.paused { "⏸ " } else { "" };
+        match ctx.cfg.youtube_bar_style.as_str() {
+            "clean" => {
+                if st.paused {
+                    truncate(&format!("{} · Paused ({})", st.channel, dur_str), 120)
+                } else {
+                    truncate(&format!("{} · {}", st.channel, dur_str), 120)
+                }
+            }
+            "live" => {
+                let bar = mini_bar(live_cur, st.duration);
+                let cur_str = fmt_time(live_cur);
+                truncate(
+                    &format!("{}{} {} {} · {}", pause_prefix, cur_str, bar, dur_str, st.channel),
+                    120,
+                )
+            }
+            // Default: "bar" — smooth modern bar, only updates Discord when a block moves or seek > 5s
+            _ => {
+                let bar = mini_bar(live_cur, st.duration);
+                truncate(
+                    &format!("{}{} {} · {}", pause_prefix, bar, dur_str, st.channel),
+                    120,
+                )
+            }
+        }
     } else if st.paused {
         truncate(&format!("{} · Paused", st.channel), 120)
     } else {
