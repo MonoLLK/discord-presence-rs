@@ -710,8 +710,18 @@ impl NuPresenceApp {
 
                         for (ver, title, items) in [
                             (
+                                "v1.0.3",
+                                "All-in-One",
+                                &[
+                                    "Built-in YouTube & Shorts detection via Windows Media (no browser extension needed!)",
+                                    "Automatic thumbnail lookup with zero extra tools required",
+                                    "3 selectable YouTube Bar Styles (Progress Bar / Clean / Live Timer)",
+                                    "Locked minimum Update Speed to 4s + 5s IPC timeout for rock-solid Discord stability",
+                                ][..],
+                            ),
+                            (
                                 "v1.0.2",
-                                "Current",
+                                "Stability & Log",
                                 &[
                                     "Auto-start background daemon when opening Nu Presence",
                                     "Added Update Log inside the Updates tab",

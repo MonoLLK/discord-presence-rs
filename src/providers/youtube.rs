@@ -45,8 +45,15 @@ struct GifCache {
     loaded: bool,
 }
 
+#[derive(Default)]
+struct SearchCache {
+    ids: HashMap<String, Option<String>>,
+    in_flight: HashSet<String>,
+}
+
 static YT_STATE: OnceLock<Mutex<YtState>> = OnceLock::new();
 static GIF_CACHE: OnceLock<Mutex<GifCache>> = OnceLock::new();
+static SEARCH_CACHE: OnceLock<Mutex<SearchCache>> = OnceLock::new();
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -61,6 +68,103 @@ fn state_cell() -> &'static Mutex<YtState> {
 
 fn cache_cell() -> &'static Mutex<GifCache> {
     GIF_CACHE.get_or_init(|| Mutex::new(GifCache::default()))
+}
+
+fn search_cell() -> &'static Mutex<SearchCache> {
+    SEARCH_CACHE.get_or_init(|| Mutex::new(SearchCache::default()))
+}
+
+fn url_encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn extract_first_video_id(html: &str) -> Option<String> {
+    const NEEDLE: &str = "\"videoId\":\"";
+    let mut rest = html;
+    while let Some(idx) = rest.find(NEEDLE) {
+        let after = &rest[idx + NEEDLE.len()..];
+        if after.len() >= 11 {
+            let cand = &after[..11];
+            if cand
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                && after.as_bytes().get(11) == Some(&b'"')
+            {
+                return Some(cand.to_string());
+            }
+        }
+        rest = after;
+    }
+    None
+}
+
+fn lookup_video_id_http(title: &str, channel: &str) -> Option<String> {
+    let query = if channel.is_empty() || channel.eq_ignore_ascii_case("YouTube") {
+        title.to_string()
+    } else {
+        format!("{title} {channel}")
+    };
+    let url = format!(
+        "https://www.youtube.com/results?search_query={}",
+        url_encode_query(&query)
+    );
+    let out = Command::new("curl.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-sSL",
+            "-m",
+            "8",
+            "-H",
+            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+            "-H",
+            "Accept-Language: en-US,en;q=0.9",
+            &url,
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let html = String::from_utf8_lossy(&out.stdout);
+    extract_first_video_id(&html)
+}
+
+fn resolve_video_id_async(title: &str, channel: &str) -> Option<String> {
+    let key = format!("{title}|{channel}");
+    let mut guard = search_cell().lock().ok()?;
+    if let Some(cached) = guard.ids.get(&key) {
+        return cached.clone();
+    }
+    if guard.in_flight.contains(&key) {
+        return None;
+    }
+    // Bound in-memory search cache
+    if guard.ids.len() > MAX_CACHE_ENTRIES {
+        guard.ids.clear();
+    }
+    guard.in_flight.insert(key.clone());
+    drop(guard);
+
+    let t = title.to_string();
+    let c = channel.to_string();
+    thread::spawn(move || {
+        let found = lookup_video_id_http(&t, &c);
+        if let Ok(mut g) = search_cell().lock() {
+            g.in_flight.remove(&key);
+            g.ids.insert(key, found);
+        }
+    });
+    None
 }
 
 fn app_dir() -> PathBuf {
@@ -414,69 +518,96 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
     }
 
     let guard = state_cell().lock().ok()?;
-    let st = guard.clone();
+    let ext_st = guard.clone();
     drop(guard);
 
-    // Allow up to 180s between heartbeats because Chromium/Helium throttles background tabs to ~1 tick/min!
-    if !st.active || st.video_id.is_empty() || now_secs().saturating_sub(st.updated_at) > 180 {
-        return None;
-    }
-
     let now = now_secs();
-    // Smoothly extrapolate playback position even while the browser tab is throttled in background
-    let live_cur = if !st.paused && st.duration > 0 {
-        st.current_time
-            .saturating_add(now.saturating_sub(st.updated_at))
-            .min(st.duration)
+    // 1. Prefer browser extension if active & fresh (gives exact videoId immediately)
+    let use_ext = ext_st.active
+        && !ext_st.video_id.is_empty()
+        && now.saturating_sub(ext_st.updated_at) <= 180;
+
+    let (video_id, title, channel, live_cur, duration, paused) = if use_ext {
+        // Smoothly extrapolate playback position even while the browser tab is throttled in background
+        let cur = if !ext_st.paused && ext_st.duration > 0 {
+            ext_st
+                .current_time
+                .saturating_add(now.saturating_sub(ext_st.updated_at))
+                .min(ext_st.duration)
+        } else {
+            ext_st.current_time
+        };
+        (
+            ext_st.video_id,
+            ext_st.title,
+            ext_st.channel,
+            cur,
+            ext_st.duration,
+            ext_st.paused,
+        )
     } else {
-        st.current_time
+        // 2. Zero-setup fallback: read active browser media directly from Windows SMTC!
+        let snap = crate::smtc::read_browser_youtube()?;
+        let vid = resolve_video_id_async(&snap.title, &snap.artist).unwrap_or_default();
+        (
+            vid,
+            snap.title,
+            snap.artist,
+            snap.current_secs,
+            snap.duration_secs,
+            snap.paused,
+        )
     };
 
-    let image_url = ensure_gif_async(&st.video_id, st.duration)
-        .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", st.video_id));
-
-    let details = if st.paused {
-        truncate(&format!("⏸ {}", st.title), 120)
+    let image_url = if !video_id.is_empty() {
+        ensure_gif_async(&video_id, duration)
+            .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", video_id))
     } else {
-        truncate(&st.title, 120)
+        app_cfg.large_image_key.clone()
     };
-    let state = if st.duration > 0 {
-        let dur_str = fmt_time(st.duration);
-        let pause_prefix = if st.paused { "⏸ " } else { "" };
+
+    let details = if paused {
+        truncate(&format!("⏸ {}", title), 120)
+    } else {
+        truncate(&title, 120)
+    };
+    let state = if duration > 0 {
+        let dur_str = fmt_time(duration);
+        let pause_prefix = if paused { "⏸ " } else { "" };
         match ctx.cfg.youtube_bar_style.as_str() {
             "clean" => {
-                if st.paused {
-                    truncate(&format!("{} · Paused ({})", st.channel, dur_str), 120)
+                if paused {
+                    truncate(&format!("{} · Paused ({})", channel, dur_str), 120)
                 } else {
-                    truncate(&format!("{} · {}", st.channel, dur_str), 120)
+                    truncate(&format!("{} · {}", channel, dur_str), 120)
                 }
             }
             "live" => {
-                let bar = mini_bar(live_cur, st.duration);
+                let bar = mini_bar(live_cur, duration);
                 let cur_str = fmt_time(live_cur);
                 truncate(
-                    &format!("{}{} {} {} · {}", pause_prefix, cur_str, bar, dur_str, st.channel),
+                    &format!("{}{} {} {} · {}", pause_prefix, cur_str, bar, dur_str, channel),
                     120,
                 )
             }
             // Default: "bar" — smooth modern bar, only updates Discord when a block moves or seek > 5s
             _ => {
-                let bar = mini_bar(live_cur, st.duration);
+                let bar = mini_bar(live_cur, duration);
                 truncate(
-                    &format!("{}{} {} · {}", pause_prefix, bar, dur_str, st.channel),
+                    &format!("{}{} {} · {}", pause_prefix, bar, dur_str, channel),
                     120,
                 )
             }
         }
-    } else if st.paused {
-        truncate(&format!("{} · Paused", st.channel), 120)
+    } else if paused {
+        truncate(&format!("{} · Paused", channel), 120)
     } else {
-        truncate(&st.channel, 120)
+        truncate(&channel, 120)
     };
 
-    let (start_ts, end_ts) = if !st.paused && st.duration > 0 {
+    let (start_ts, end_ts) = if !paused && duration > 0 {
         let s_ts = now.saturating_sub(live_cur);
-        let e_ts = s_ts + st.duration;
+        let e_ts = s_ts + duration;
         (Some(s_ts), Some(e_ts))
     } else {
         (Some(now), None)
@@ -490,7 +621,7 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
         details,
         state,
         large_image_key: image_url,
-        large_image_text: truncate(&st.title, 100),
+        large_image_text: truncate(&title, 100),
         small_image_key: None,
         small_image_text: None,
         start_ts,

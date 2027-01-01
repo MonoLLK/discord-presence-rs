@@ -28,5 +28,5 @@ ISCC.exe installer\NuPresence.iss
 Output: `dist\NuPresence-Setup.exe` (installs per-user to `%LocalAppData%\Programs\Nu Presence` with Start Menu, optional Desktop shortcut, optional Startup entry, and Add/Remove Programs uninstall support).
 
 ### Optional
-- *(YouTube)* Load `browser-ext/` as an unpacked extension in your Chromium browser (`chrome://extensions` or `helium://extensions`).
+- *(Optional browser extension)* YouTube & Shorts work **automatically out-of-the-box** via Windows Media Controls (no extension needed!). If you want instant exact `videoId` detection before search, you can optionally load `browser-ext/` in `chrome://extensions` or `helium://extensions`.
 - *(Manual customization)* Edit `config.json` (or use the built-in **Settings** UI) if you want custom paths or your own Discord Application IDs.

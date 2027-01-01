@@ -3,6 +3,7 @@
 mod config;
 mod ipc;
 mod providers;
+mod smtc;
 mod tray;
 mod ui;
 mod updater;
