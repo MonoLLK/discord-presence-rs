@@ -710,6 +710,14 @@ impl NuPresenceApp {
 
                         for (ver, title, items) in [
                             (
+                                "v1.0.4",
+                                "SMTC Timer Fix",
+                                &[
+                                    "Fixed YouTube timer looping 1-12s when using Windows Media (SMTC) without extension",
+                                    "Extrapolated live playback position from SMTC LastUpdatedTime so Active Now bar moves smoothly",
+                                ][..],
+                            ),
+                            (
                                 "v1.0.3",
                                 "All-in-One",
                                 &[

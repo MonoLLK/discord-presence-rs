@@ -1,3 +1,5 @@
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
@@ -11,6 +13,18 @@ pub struct MediaSnapshot {
     pub duration_secs: u64,
     pub paused: bool,
 }
+
+#[derive(Default)]
+struct FallbackClock {
+    key: String,
+    base_pos: u64,
+    seen_at: u64,
+}
+
+static FALLBACK_CLOCK: OnceLock<Mutex<FallbackClock>> = OnceLock::new();
+
+/// Seconds between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01).
+const WIN_TO_UNIX_SECS: i64 = 11_644_473_600;
 
 const BROWSER_HINTS: &[&str] = &[
     "chrome",
@@ -32,6 +46,13 @@ const BROWSER_HINTS: &[&str] = &[
 
 const EXCLUDED_SERVICES: &[&str] = &["spotify", "soundcloud", "twitch", "apple music", "netflix"];
 
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 fn is_browser_aumid(aumid: &str) -> bool {
     let low = aumid.to_ascii_lowercase();
     BROWSER_HINTS.iter().any(|h| low.contains(h))
@@ -45,6 +66,44 @@ fn is_excluded_media(title: &str, artist: &str, album: &str) -> bool {
         album.to_ascii_lowercase()
     );
     EXCLUDED_SERVICES.iter().any(|s| combined.contains(s))
+}
+
+/// Computes live playback position from Windows SMTC timeline checkpoint.
+/// Chromium/Firefox only update `Position` on play/pause/seek and store the snapshot
+/// time in `LastUpdatedTime`, so we must extrapolate elapsed time while playing.
+fn compute_live_pos(
+    key: &str,
+    raw_pos: u64,
+    dur: u64,
+    last_updated_win_ticks: i64,
+    is_playing: bool,
+) -> u64 {
+    if !is_playing || dur == 0 {
+        return raw_pos.min(dur);
+    }
+
+    let now = now_unix_secs();
+    let updated_unix = (last_updated_win_ticks / 10_000_000) - WIN_TO_UNIX_SECS;
+
+    // Primary: use Windows SMTC's exact LastUpdatedTime when valid (post-2020 and not in future)
+    if updated_unix > 1_600_000_000 && (updated_unix as u64) <= now.saturating_add(5) {
+        let elapsed = now.saturating_sub(updated_unix as u64);
+        return raw_pos.saturating_add(elapsed).min(dur);
+    }
+
+    // Fallback: if browser left LastUpdatedTime unset (0), track elapsed locally per (media, raw_pos)
+    let cell = FALLBACK_CLOCK.get_or_init(|| Mutex::new(FallbackClock::default()));
+    if let Ok(mut guard) = cell.lock() {
+        if guard.key != key || guard.base_pos != raw_pos {
+            guard.key = key.to_string();
+            guard.base_pos = raw_pos;
+            guard.seen_at = now;
+        }
+        let elapsed = now.saturating_sub(guard.seen_at);
+        return raw_pos.saturating_add(elapsed).min(dur);
+    }
+
+    raw_pos.min(dur)
 }
 
 /// Reads the currently active browser media session from Windows SMTC.
@@ -100,7 +159,6 @@ pub fn read_browser_youtube() -> Option<MediaSnapshot> {
         if title.is_empty() {
             continue;
         }
-        // Clean common browser suffixes
         if let Some(stripped) = title.strip_suffix(" - YouTube") {
             title = stripped.trim().to_string();
         }
@@ -122,13 +180,16 @@ pub fn read_browser_youtube() -> Option<MediaSnapshot> {
             continue;
         }
 
+        let track_key = format!("{aumid}|{title}|{artist}");
         let (current_secs, duration_secs) = match session.GetTimelineProperties() {
             Ok(tl) => {
                 let pos_ticks = tl.Position().map(|t| t.Duration).unwrap_or(0).max(0);
                 let end_ticks = tl.EndTime().map(|t| t.Duration).unwrap_or(0).max(0);
-                let pos = (pos_ticks / 10_000_000) as u64;
+                let last_upd = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or(0);
+                let raw_pos = (pos_ticks / 10_000_000) as u64;
                 let dur = (end_ticks / 10_000_000) as u64;
-                (pos.min(dur), dur)
+                let live_pos = compute_live_pos(&track_key, raw_pos, dur, last_upd, is_playing);
+                (live_pos, dur)
             }
             Err(_) => (0, 0),
         };
