@@ -19,23 +19,68 @@
     });
   }
 
+  function getActiveVideo(isShorts) {
+    if (isShorts) {
+      const activeReel = document.querySelector("ytd-reel-video-renderer[is-active]");
+      const reelVid = activeReel?.querySelector("video");
+      if (reelVid) return reelVid;
+    }
+    return document.querySelector("video");
+  }
+
   function getInfo() {
     if (!ytEnabled) return { active: false };
     const params = new URLSearchParams(location.search);
-    const videoId = location.pathname === "/watch" ? params.get("v") : null;
+    let videoId = null;
+    let isShorts = false;
+
+    if (location.pathname === "/watch") {
+      videoId = params.get("v");
+    } else if (location.pathname.startsWith("/shorts/")) {
+      const seg = location.pathname.slice("/shorts/".length).split("/")[0];
+      if (seg) {
+        videoId = seg;
+        isShorts = true;
+      }
+    }
     if (!videoId) return { active: false };
 
-    const video = document.querySelector("video");
-    const titleEl =
-      document.querySelector("ytd-watch-metadata h1 yt-formatted-string") ||
-      document.querySelector("h1.title yt-formatted-string");
-    const channelEl =
-      document.querySelector("ytd-watch-metadata ytd-channel-name a") ||
-      document.querySelector("#owner #channel-name a");
+    const activeReel = isShorts
+      ? document.querySelector("ytd-reel-video-renderer[is-active]")
+      : null;
+    const video = getActiveVideo(isShorts);
+
+    let titleEl = null;
+    let channelEl = null;
+    if (isShorts) {
+      const root = activeReel || document;
+      titleEl =
+        root.querySelector("yt-shorts-video-title-view-model h2") ||
+        root.querySelector("h2.ytShortsVideoTitleViewModelShortsVideoTitle") ||
+        root.querySelector("ytd-reel-player-header-renderer h2") ||
+        root.querySelector("#overlay h2");
+      channelEl =
+        root.querySelector("yt-reel-channel-bar-view-model a") ||
+        root.querySelector("ytd-channel-name a") ||
+        root.querySelector("#channel-name a");
+    } else {
+      titleEl =
+        document.querySelector("ytd-watch-metadata h1 yt-formatted-string") ||
+        document.querySelector("h1.title yt-formatted-string");
+      channelEl =
+        document.querySelector("ytd-watch-metadata ytd-channel-name a") ||
+        document.querySelector("#owner #channel-name a");
+    }
 
     let title = (titleEl?.textContent || document.title || "").trim();
     title = title.replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube\s*$/, "").trim();
-    const channel = (channelEl?.textContent || "YouTube").trim();
+    if (!title) title = isShorts ? "YouTube Shorts" : "YouTube";
+
+    let channel = (channelEl?.textContent || "").trim();
+    if (!channel) channel = isShorts ? "YouTube Shorts" : "YouTube";
+    else if (isShorts && !channel.toLowerCase().includes("shorts")) {
+      channel = `${channel} (Shorts)`;
+    }
 
     return {
       active: true,
@@ -73,7 +118,8 @@
   }
 
   const hookVideo = () => {
-    const v = document.querySelector("video");
+    const isShorts = location.pathname.startsWith("/shorts/");
+    const v = getActiveVideo(isShorts);
     if (v && !v.__dpHooked) {
       v.__dpHooked = true;
       ["play", "pause", "seeked"].forEach((ev) => v.addEventListener(ev, () => send(true)));
@@ -86,5 +132,8 @@
     send(false);
   }, 2000);
   document.addEventListener("visibilitychange", () => send(true));
-  window.addEventListener("yt-navigate-finish", () => setTimeout(() => send(true), 600));
+  window.addEventListener("yt-navigate-finish", () => {
+    hookVideo();
+    setTimeout(() => send(true), 600);
+  });
 })();
