@@ -431,7 +431,7 @@ impl NuPresenceApp {
                                 .strong(),
                         );
                         let resp = ui.add(
-                            egui::Slider::new(&mut self.cfg.poll_interval_seconds, 2..=15)
+                            egui::Slider::new(&mut self.cfg.poll_interval_seconds, 1..=15)
                                 .show_value(false),
                         );
                         if resp.drag_stopped() {
