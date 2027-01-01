@@ -18,7 +18,7 @@ extern "system" {
     ) -> i32;
 }
 
-const READ_TIMEOUT: Duration = Duration::from_millis(2000);
+const READ_TIMEOUT: Duration = Duration::from_millis(5000);
 
 pub struct ActivityPayload<'a> {
     pub activity_type: u8,

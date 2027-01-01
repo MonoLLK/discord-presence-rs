@@ -175,7 +175,7 @@ fn main() {
             }
         }
         let cfg = &cfg_watcher.current;
-        let poll = Duration::from_secs(cfg.poll_interval_seconds.max(1));
+        let poll = Duration::from_secs(cfg.poll_interval_seconds.max(4));
 
         let paused_all = tray::is_paused_all();
         let active_list = if paused_all {

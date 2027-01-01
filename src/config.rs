@@ -125,7 +125,7 @@ impl Default for Config {
         }];
 
         Self {
-            poll_interval_seconds: 2,
+            poll_interval_seconds: 4,
             multi_presence: true,
             youtube_bar_style: default_yt_style(),
             poe2_client_log:
