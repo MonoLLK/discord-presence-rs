@@ -416,21 +416,44 @@ fn install_playful_fonts(ctx: &egui::Context) {
         egui::FontData::from_static(FONT_MALI).into(),
     );
 
-    // Load Windows Segoe UI Symbol if present so cute progress symbols (▰▱◉◆♥⏸✦☾✎) always render crisply
-    let sym_path = PathBuf::from(r"C:\Windows\Fonts\seguisym.ttf");
-    let has_sym = if let Ok(bytes) = std::fs::read(&sym_path) {
-        fonts
-            .font_data
-            .insert("seguisym".to_owned(), egui::FontData::from_owned(bytes).into());
-        true
-    } else {
-        false
-    };
+    let mut chain: Vec<String> = vec!["mali".to_owned()];
+
+    // Dynamically load built-in Windows multilingual fallback fonts (0 bytes added to .exe!):
+    // - Symbols (bar glyphs ▰▱◉◆♥⏸✦☾✎)
+    // - Japanese (Yu Gothic Medium / MS Gothic)
+    // - Korean (Malgun Gothic)
+    // - Chinese (Microsoft YaHei)
+    // - Cyrillic / Vietnamese / Latin Extended (Segoe UI)
+    let fallbacks: &[(&str, &[&str])] = &[
+        ("win_sym", &[r"C:\Windows\Fonts\seguisym.ttf"]),
+        (
+            "win_jp",
+            &[
+                r"C:\Windows\Fonts\YuGothM.ttc",
+                r"C:\Windows\Fonts\YuGothR.ttc",
+                r"C:\Windows\Fonts\msgothic.ttc",
+            ],
+        ),
+        ("win_kr", &[r"C:\Windows\Fonts\malgun.ttf"]),
+        ("win_cn", &[r"C:\Windows\Fonts\msyh.ttc"]),
+        ("win_intl", &[r"C:\Windows\Fonts\segoeui.ttf"]),
+    ];
+
+    for (key, candidates) in fallbacks {
+        for path in *candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                fonts
+                    .font_data
+                    .insert((*key).to_owned(), egui::FontData::from_owned(bytes).into());
+                chain.push((*key).to_owned());
+                break;
+            }
+        }
+    }
 
     if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-        fam.insert(0, "mali".to_owned());
-        if has_sym {
-            fam.insert(1, "seguisym".to_owned());
+        for (idx, name) in chain.into_iter().enumerate() {
+            fam.insert(idx, name);
         }
     }
     ctx.set_fonts(fonts);
@@ -1398,7 +1421,8 @@ impl NuPresenceApp {
                             "v1.0.5",
                             "Aurora Glass Redesign",
                             &[
-                                "Brand-new Aurora Glass UI with vibrant gradients, soft blur, and playful Mali font (EN/TH)",
+                                "Brand-new Aurora Glass UI with vibrant gradients, soft blur, and playful Mali font",
+                                "Full multilingual font support (EN, TH, JP, KR, CN & more — no more □□□ boxes)",
                                 "Minimalist pure-white mouse icon across the app, Taskbar, Start Menu, and System Tray",
                                 "Live Home preview now shows real Discord cover thumbnails and animated GIFs",
                                 "Added app logos (YouTube, Antigravity, Clip Studio Paint) on priority cards",
