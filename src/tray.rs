@@ -12,9 +12,10 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    FindWindowW, GetCursorPos, GetMessageW, IsIconic, LoadIconW, PostQuitMessage, RegisterClassW,
-    SetForegroundWindow, ShowWindow, TrackPopupMenu, TranslateMessage, IDI_APPLICATION, MF_CHECKED,
-    MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SW_RESTORE, SW_SHOW, TPM_BOTTOMALIGN,
+    FindWindowW, GetCursorPos, GetMessageW, IsIconic, LoadIconW, LoadImageW, PostQuitMessage,
+    RegisterClassW, SetForegroundWindow, ShowWindow, TrackPopupMenu, TranslateMessage,
+    IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, MF_CHECKED, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SW_RESTORE, SW_SHOW, TPM_BOTTOMALIGN,
     TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
 };
 
@@ -262,6 +263,34 @@ pub fn start_tray(base_dir: PathBuf, cfg_path: PathBuf, log_path: PathBuf) {
 
     thread::spawn(|| unsafe {
         let hinstance = GetModuleHandleW(std::ptr::null());
+        // Load our embedded cute white mouse icon (resource ID 1), with file fallback then default
+        let mut hicon = LoadImageW(
+            hinstance,
+            1usize as *const u16,
+            IMAGE_ICON,
+            32,
+            32,
+            0,
+        );
+        if hicon.is_null() {
+            if let Some(paths) = PATHS.get() {
+                let ico_path = paths.base_dir.join("nu_presence.ico");
+                if let Some(s) = ico_path.to_str() {
+                    hicon = LoadImageW(
+                        std::ptr::null_mut(),
+                        wide(s).as_ptr(),
+                        IMAGE_ICON,
+                        32,
+                        32,
+                        LR_LOADFROMFILE | LR_DEFAULTSIZE,
+                    );
+                }
+            }
+        }
+        if hicon.is_null() {
+            hicon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
+        }
+
         let cls_name = wide("DiscordPresenceRSTray");
         let wc = WNDCLASSW {
             style: 0,
@@ -269,7 +298,7 @@ pub fn start_tray(base_dir: PathBuf, cfg_path: PathBuf, log_path: PathBuf) {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: hinstance,
-            hIcon: LoadIconW(std::ptr::null_mut(), IDI_APPLICATION),
+            hIcon: hicon,
             hCursor: std::ptr::null_mut(),
             hbrBackground: std::ptr::null_mut(),
             lpszMenuName: std::ptr::null(),
@@ -301,8 +330,8 @@ pub fn start_tray(base_dir: PathBuf, cfg_path: PathBuf, log_path: PathBuf) {
         nid.uID = 1;
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
-        nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
-        let tip = wide("Nu Presence (Click for menu)");
+        nid.hIcon = hicon;
+        let tip = wide("Nu Presence");
         let copy_len = tip.len().min(nid.szTip.len());
         nid.szTip[..copy_len].copy_from_slice(&tip[..copy_len]);
         Shell_NotifyIconW(NIM_ADD, &nid);

@@ -22,6 +22,30 @@ struct FallbackClock {
 }
 
 static FALLBACK_CLOCK: OnceLock<Mutex<FallbackClock>> = OnceLock::new();
+static SMTC_MGR: OnceLock<Mutex<Option<GlobalSystemMediaTransportControlsSessionManager>>> =
+    OnceLock::new();
+
+fn cached_manager() -> Option<GlobalSystemMediaTransportControlsSessionManager> {
+    let cell = SMTC_MGR.get_or_init(|| Mutex::new(None));
+    let mut guard = cell.lock().ok()?;
+    if let Some(ref mgr) = *guard {
+        return Some(mgr.clone());
+    }
+    let mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .ok()?
+        .get()
+        .ok()?;
+    *guard = Some(mgr.clone());
+    Some(mgr)
+}
+
+fn clear_cached_manager() {
+    if let Some(cell) = SMTC_MGR.get() {
+        if let Ok(mut g) = cell.lock() {
+            *g = None;
+        }
+    }
+}
 
 /// Seconds between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01).
 const WIN_TO_UNIX_SECS: i64 = 11_644_473_600;
@@ -109,11 +133,14 @@ fn compute_live_pos(
 /// Reads the currently active browser media session from Windows SMTC.
 /// Works out-of-the-box with Chrome, Edge, Brave, Helium, Firefox, Opera, etc. — no browser extension required!
 pub fn read_browser_youtube() -> Option<MediaSnapshot> {
-    let mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-        .ok()?
-        .get()
-        .ok()?;
-    let sessions = mgr.GetSessions().ok()?;
+    let mgr = cached_manager()?;
+    let sessions = match mgr.GetSessions() {
+        Ok(s) => s,
+        Err(_) => {
+            clear_cached_manager();
+            cached_manager()?.GetSessions().ok()?
+        }
+    };
     let count = sessions.Size().ok()?;
 
     let mut fallback_paused: Option<MediaSnapshot> = None;

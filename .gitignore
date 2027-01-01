@@ -5,6 +5,7 @@
 
 # Personal config & runtime state (keep config.example.json tracked for sharing!)
 config.json
+active_state.json
 presence.log
 yt_gif_cache.json
 assets/yt_tmp/

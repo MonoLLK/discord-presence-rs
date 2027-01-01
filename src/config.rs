@@ -12,6 +12,8 @@ pub struct Config {
     pub multi_presence: bool,
     #[serde(default = "default_yt_style")]
     pub youtube_bar_style: String,
+    #[serde(default = "default_yt_cover")]
+    pub youtube_cover_mode: String,
     pub poe2_client_log: String,
     pub poe2_processes: Vec<String>,
     pub antigravity_processes: Vec<String>,
@@ -56,6 +58,10 @@ fn default_true() -> bool {
 
 fn default_yt_style() -> String {
     "bar".to_string()
+}
+
+fn default_yt_cover() -> String {
+    "animated".to_string()
 }
 
 impl Default for Config {
@@ -128,6 +134,7 @@ impl Default for Config {
             poll_interval_seconds: 4,
             multi_presence: true,
             youtube_bar_style: default_yt_style(),
+            youtube_cover_mode: default_yt_cover(),
             poe2_client_log:
                 r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt"
                     .to_string(),
@@ -139,10 +146,11 @@ impl Default for Config {
             ],
             antigravity_processes: vec!["Antigravity".to_string()],
             priority: vec![
-                "poe2".to_string(),
                 "youtube".to_string(),
                 "antigravity".to_string(),
                 "clipstudiopaint".to_string(),
+                "poe2".to_string(),
+                "roblox".to_string(),
             ],
             fallback_client_id: String::new(),
             apps,

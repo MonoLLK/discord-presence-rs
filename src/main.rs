@@ -9,6 +9,7 @@ mod ui;
 mod updater;
 mod win32;
 
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -23,6 +24,17 @@ use providers::Context;
 use win32::SingleInstanceGuard;
 
 const MAX_LOG_BYTES: u64 = 64 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LiveActivityItem {
+    pub id: String,
+    pub activity_type: u8,
+    pub details: String,
+    pub state: String,
+    pub large_image: String,
+    pub start_ts: u64,
+    pub end_ts: Option<u64>,
+}
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -132,6 +144,8 @@ fn main() {
     }
     let mut slots: HashMap<String, Slot> = HashMap::new();
     let mut tick: u64 = 0;
+    let state_path = base_dir.join("active_state.json");
+    let mut last_written_state = String::new();
 
     log_msg(&log_path, "Nu Presence hub started (multi-presence ready)");
     tray::start_tray(base_dir.clone(), cfg_path.clone(), log_path.clone());
@@ -251,6 +265,7 @@ fn main() {
         }
 
         // Update each active app on its own dedicated Discord IPC pipe
+        let mut live_items: Vec<LiveActivityItem> = Vec::with_capacity(active_list.len());
         for act in &active_list {
             let slot = slots.entry(act.id.clone()).or_insert_with(|| Slot {
                 ipc: DiscordIpc::new(),
@@ -276,6 +291,15 @@ fn main() {
             }
 
             let effective_start = act.start_ts.unwrap_or(slot.session_start);
+            live_items.push(LiveActivityItem {
+                id: act.id.clone(),
+                activity_type: act.activity_type,
+                details: act.details.clone(),
+                state: act.state.clone(),
+                large_image: act.large_image_key.clone(),
+                start_ts: effective_start,
+                end_ts: act.end_ts,
+            });
             let seeked = act.end_ts.is_some() && effective_start.abs_diff(slot.last_start_ts) > 5;
             let sig = format!(
                 "{}|{}|{}|{}|{}",
@@ -311,6 +335,14 @@ fn main() {
                     slot.last_sig = sig;
                     slot.last_start_ts = effective_start;
                 }
+            }
+        }
+
+        // Write live active state snapshot for the Home UI ONLY when something actually changes!
+        if let Ok(state_json) = serde_json::to_string(&live_items) {
+            if state_json != last_written_state {
+                let _ = fs::write(&state_path, &state_json);
+                last_written_state = state_json;
             }
         }
 

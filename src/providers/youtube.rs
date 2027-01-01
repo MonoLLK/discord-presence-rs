@@ -54,6 +54,25 @@ struct SearchCache {
 static YT_STATE: OnceLock<Mutex<YtState>> = OnceLock::new();
 static GIF_CACHE: OnceLock<Mutex<GifCache>> = OnceLock::new();
 static SEARCH_CACHE: OnceLock<Mutex<SearchCache>> = OnceLock::new();
+static GIF_TOOLS_OK: OnceLock<bool> = OnceLock::new();
+
+fn has_gif_tools() -> bool {
+    *GIF_TOOLS_OK.get_or_init(|| {
+        let ok_yt = Command::new("yt-dlp")
+            .creation_flags(CREATE_NO_WINDOW)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok_yt {
+            return false;
+        }
+        Command::new("ffmpeg")
+            .creation_flags(CREATE_NO_WINDOW)
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
+}
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -351,7 +370,7 @@ fn ensure_gif_async(video_id: &str, duration: u64) -> Option<String> {
     if let Some(url) = cache.urls.get(video_id) {
         return Some(url.clone());
     }
-    if cache.failed.contains(video_id) {
+    if cache.failed.contains(video_id) || !has_gif_tools() {
         return None;
     }
 
@@ -483,19 +502,37 @@ fn fmt_time(secs: u64) -> String {
     format!("{m}:{s:02}")
 }
 
-fn mini_bar(cur: u64, dur: u64) -> String {
+fn mini_bar(cur: u64, dur: u64, style: &str) -> String {
     const SLOTS: usize = 8;
     if dur == 0 {
         return String::new();
     }
     let ratio = (cur.min(dur) as f64) / (dur as f64);
+    if style == "dot" {
+        let pos = ((ratio * (SLOTS - 1) as f64).round() as usize).min(SLOTS - 1);
+        let mut bar = String::with_capacity(SLOTS * 3);
+        for i in 0..SLOTS {
+            if i == pos {
+                bar.push('◉');
+            } else {
+                bar.push('─');
+            }
+        }
+        return bar;
+    }
+
+    let (fill_ch, empty_ch) = match style {
+        "gem" => ('◆', '◇'),
+        "heart" => ('♥', '♡'),
+        _ => ('▰', '▱'),
+    };
     let filled = ((ratio * SLOTS as f64).round() as usize).min(SLOTS);
     let mut bar = String::with_capacity(SLOTS * 3);
     for i in 0..SLOTS {
         if i < filled {
-            bar.push('▰');
+            bar.push(fill_ch);
         } else {
-            bar.push('▱');
+            bar.push(empty_ch);
         }
     }
     bar
@@ -560,8 +597,12 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
     };
 
     let image_url = if !video_id.is_empty() {
-        ensure_gif_async(&video_id, duration)
-            .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", video_id))
+        if ctx.cfg.youtube_cover_mode == "static" {
+            format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", video_id)
+        } else {
+            ensure_gif_async(&video_id, duration)
+                .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", video_id))
+        }
     } else {
         app_cfg.large_image_key.clone()
     };
@@ -571,10 +612,11 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
     } else {
         truncate(&title, 120)
     };
+    let style = ctx.cfg.youtube_bar_style.as_str();
     let state = if duration > 0 {
         let dur_str = fmt_time(duration);
         let pause_prefix = if paused { "⏸ " } else { "" };
-        match ctx.cfg.youtube_bar_style.as_str() {
+        match style {
             "clean" => {
                 if paused {
                     truncate(&format!("{} · Paused ({})", channel, dur_str), 120)
@@ -583,16 +625,16 @@ pub fn detect(ctx: &Context<'_>) -> Option<DetectedActivity> {
                 }
             }
             "live" => {
-                let bar = mini_bar(live_cur, duration);
+                let bar = mini_bar(live_cur, duration, "bar");
                 let cur_str = fmt_time(live_cur);
                 truncate(
                     &format!("{}{} {} {} · {}", pause_prefix, cur_str, bar, dur_str, channel),
                     120,
                 )
             }
-            // Default: "bar" — smooth modern bar, only updates Discord when a block moves or seek > 5s
-            _ => {
-                let bar = mini_bar(live_cur, duration);
+            // "bar" (▰▱), "dot" (─◉─), "gem" (◆◇), "heart" (♥♡) — rate-limit safe!
+            other => {
+                let bar = mini_bar(live_cur, duration, other);
                 truncate(
                     &format!("{}{} {} · {}", pause_prefix, bar, dur_str, channel),
                     120,
