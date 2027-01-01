@@ -58,7 +58,7 @@ impl Default for Config {
         apps.insert(
             "poe2".to_string(),
             AppConfig {
-                enabled: true,
+                enabled: false,
                 client_id: "1585499544743976972".to_string(),
                 large_image_key: "poe2".to_string(),
                 large_image_text: "Path of Exile 2".to_string(),

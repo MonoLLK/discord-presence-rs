@@ -779,7 +779,8 @@ impl NuPresenceApp {
         toggle_out: &mut Option<(String, bool)>,
         type_out: &mut Option<(String, u8)>,
     ) -> (bool, bool) {
-        let enabled = self.is_enabled(id);
+        let is_coming_soon = id == "poe2";
+        let enabled = !is_coming_soon && self.is_enabled(id);
         let cur_type = self.get_activity_type(id);
         let accent = app_accent(id);
 
@@ -884,7 +885,7 @@ impl NuPresenceApp {
             name_col,
         );
 
-        // Right-side controls (Type selector + clean ON/OFF switch)
+        // Right-side controls (Coming soon badge for PoE2, else Type selector + ON/OFF switch)
         if !is_dragged {
             let controls_rect = egui::Rect::from_min_max(
                 egui::pos2(rect.right() - 196.0, rect.top()),
@@ -892,6 +893,22 @@ impl NuPresenceApp {
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(controls_rect));
             child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if is_coming_soon {
+                    egui::Frame::default()
+                        .fill(egui::Color32::from_rgb(44, 48, 54))
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(72, 79, 88)))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::symmetric(12, 4))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new("Coming soon")
+                                    .size(11.5)
+                                    .color(egui::Color32::from_rgb(180, 188, 198)),
+                            );
+                        });
+                    return;
+                }
+
                 // Smooth pill toggle switch
                 let mut on = enabled;
                 if pill_switch(ui, ctx, id, &mut on, accent) {
